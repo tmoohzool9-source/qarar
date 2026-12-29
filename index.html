@@ -49,11 +49,12 @@ textarea{width:100%;min-height:120px;border:1px solid #9FBDB3;border-radius:14px
 <button id="addTerm">إضافة المصطلح</button></form>
 </div></section>
 <section id="quiz" hidden></section>
+<section id="verify" hidden></section>
 <section id="home" hidden><h1 id="hello"></h1><form id="admin" class="card" hidden><h2>لوحة الإدارة: محاضرة جديدة</h2>
 <label for="num">رقم المحاضرة</label><input id="num" type="number" min="1" required>
 <label for="ltitle">العنوان</label><input id="ltitle" required>
 <label for="ldesc">وصف قصير (اختياري)</label><input id="ldesc">
-<button id="add">إضافة المحاضرة</button></form><div id="finalBox"></div><h2>المحاضرات</h2><div id="list"></div><button id="out" class="alt">تسجيل الخروج</button></section>
+<button id="add">إضافة المحاضرة</button></form><div id="finalBox"></div><div id="certBox"></div><h2>المحاضرات</h2><div id="list"></div><button id="out" class="alt">تسجيل الخروج</button></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
@@ -77,6 +78,7 @@ if(data.session)show();else $('msg').textContent='أُنشئ الحساب لكن
 function card(title,text){const d=document.createElement('div');d.className='card';const h=document.createElement('h2');h.textContent=title;const p=document.createElement('p');p.textContent=text;d.append(h,p);return d;}
 let isAdmin=false,tick;
 async function show(){
+const serial=new URLSearchParams(location.search).get('verify');if(serial){verifyPage(serial);return;}
 const {data:{session}}=await db.auth.getSession();
 $('auth').hidden=!!session;$('home').hidden=!session;isAdmin=false;$('admin').hidden=true;$('lesson').hidden=true;$('quiz').hidden=true;clearInterval(tick);if(!session)return;
 $('msg').textContent='';
@@ -88,7 +90,7 @@ const a=await db.from('admin_roles').select('user_id').eq('user_id',session.user
 isAdmin=!!a.data;$('admin').hidden=!isAdmin;
 const r=await db.from('lessons').select('id,number,title,description,is_open,is_approved').order('number');
 if(r.error){$('msg').textContent='تعذر تحميل المحاضرات: '+r.error.message;return;}
-loadQuizBox($('finalBox'),null);
+loadQuizBox($('finalBox'),null);loadCert(session.user.id);
 $('list').replaceChildren(...(r.data.length?r.data.map(lessonCard):[card('لا توجد محاضرات بعد','ستظهر هنا عندما تضيفها الإدارة.')]));}
 function lessonCard(l){const d=card('المحاضرة '+l.number+': '+l.title,(l.is_open?'مفتوحة. ':'مغلقة. ')+(isAdmin?(l.is_approved?'معتمدة. ':'غير معتمدة. '):'')+(l.description||''));
 const v=document.createElement('button');v.type='button';v.textContent='عرض المحاضرة';v.onclick=()=>openLesson(l);d.append(v);
@@ -220,6 +222,83 @@ tick=setInterval(step,1000);step();}else timer.hidden=true;}
 function showResult(r){const v=$('quiz'),c=el('div','',{className:'card'});
 c.append(el('h1',r.passed?'ناجح':'لم تنجح'),el('h2','النتيجة: '+r.score+'%'));if(r.late)c.append(el('p','انتهى الزمن قبل التسليم.'));
 v.replaceChildren(c,...(r.review||[]).map(q=>{const d=card(q.body,(q.is_correct?'✅ إجابتك صحيحة. ':'❌ إجابتك خاطئة. ')+'الصحيح: '+q.correct);if(q.explanation)d.append(el('p',q.explanation));return d;}),smallButton('رجوع للمحاضرات',leaveQuiz));scrollTo(0,0);}
+const COURSE='مراجعة المصطلحات الطبية',STATUS={pending:'قيد المراجعة',approved:'مقبول',rejected:'مرفوض'};
+const day=d=>new Date(d).toLocaleDateString('ar-EG-u-nu-latn',{year:'numeric',month:'long',day:'numeric'});
+const verifyLink=serial=>location.origin+location.pathname+'?verify='+serial;
+async function verifyPage(serial){$('auth').hidden=$('home').hidden=true;const v=$('verify');v.hidden=false;v.textContent='جارٍ التحقق...';
+const r=await db.rpc('verify_certificate',{p_serial:serial});
+if(r.error){v.replaceChildren(card('تعذر التحقق',r.error.message));return;}
+const c=r.data[0];
+v.replaceChildren(c?card(c.valid?'✅ شهادة صحيحة':'❌ شهادة ملغاة',c.student_name+' — '+c.course_name+' — '+day(c.issued_at)):card('❌ لا توجد شهادة بهذا الرقم',serial));}
+async function shrink(file){if(file.type==='application/pdf')return{blob:file,type:file.type,ext:'pdf'};
+const img=await createImageBitmap(file),k=Math.min(1,1600/Math.max(img.width,img.height)),c=el('canvas','',{width:Math.round(img.width*k),height:Math.round(img.height*k)});
+c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+return{blob:await new Promise(r=>c.toBlob(r,'image/jpeg',.8)),type:'image/jpeg',ext:'jpg'};}
+function makePdf(jpeg,w,h){const enc=new TextEncoder(),parts=[],offs=[];let len=0;
+const add=x=>{const b=typeof x==='string'?enc.encode(x):x;parts.push(b);len+=b.length;};
+const obj=(n,head,stream)=>{offs[n]=len;add(n+' 0 obj\n'+head+'\n');if(stream){add('stream\n');add(stream);add('\nendstream\n');}add('endobj\n');};
+const draw='q 842 0 0 595 0 0 cm /I Do Q';
+add('%PDF-1.4\n');obj(1,'<</Type/Catalog/Pages 2 0 R>>');obj(2,'<</Type/Pages/Kids[3 0 R]/Count 1>>');
+obj(3,'<</Type/Page/Parent 2 0 R/MediaBox[0 0 842 595]/Resources<</XObject<</I 4 0 R>>>>/Contents 5 0 R>>');
+obj(4,'<</Type/XObject/Subtype/Image/Width '+w+'/Height '+h+'/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length '+jpeg.length+'>>',jpeg);
+obj(5,'<</Length '+draw.length+'>>',draw);
+const x=len;add('xref\n0 6\n0000000000 65535 f \n');for(let i=1;i<6;i++)add(String(offs[i]).padStart(10,'0')+' 00000 n \n');
+add('trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n'+x+'\n%%EOF');return new Blob(parts,{type:'application/pdf'});}
+async function downloadCert(k){await Promise.all([document.fonts.load('700 60px Alexandria','قرار'),document.fonts.load('400 40px "IBM Plex Sans Arabic"','قرار')]).catch(()=>{});
+const c=el('canvas','',{width:1754,height:1240}),g=c.getContext('2d'),logo=document.querySelector('header img');
+g.fillStyle='#fff';g.fillRect(0,0,1754,1240);g.strokeStyle='#0C4034';g.lineWidth=24;g.strokeRect(40,40,1674,1160);g.strokeStyle='#C9A45C';g.lineWidth=6;g.strokeRect(76,76,1602,1088);
+g.fillStyle='#0C4034';g.fillRect(727,110,300,250);await logo.decode().catch(()=>{});const lh=250,lw=lh*logo.naturalWidth/logo.naturalHeight;g.drawImage(logo,877-lw/2,110,lw,lh);
+g.textAlign='center';g.direction='rtl';
+const line=(t,y,size,bold,color)=>{g.font=(bold?'700 ':'400 ')+size+'px '+(bold?'Alexandria':'"IBM Plex Sans Arabic"')+', sans-serif';g.fillStyle=color||'#10231E';g.fillText(t,877,y,1500);};
+line('شهادة إتمام',480,80,true,'#0C4034');line('تشهد منصة قرار بأن',570,40);line(k.student_name,690,72,true,'#197465');
+line('أتمّ بنجاح',790,40);line(k.course_name,870,54,true);line('تاريخ الإصدار: '+day(k.issued_at),970,34);
+g.direction='ltr';line(k.serial,1045,30,false,'#197465');line(verifyLink(k.serial),1100,24);
+const jpeg=Uint8Array.from(atob(c.toDataURL('image/jpeg',.92).split(',')[1]),x=>x.charCodeAt(0));
+const url=URL.createObjectURL(makePdf(jpeg,1754,1240)),a=el('a','',{href:url,download:'qarar-certificate.pdf'});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+let certRun=0;
+async function loadCert(uid){const run=++certRun,box=$('certBox');box.replaceChildren();
+const set=await db.from('platform_settings').select('certificate_fee,currency,contact,payment_instructions').maybeSingle();
+if(run!==certRun)return;if(set.error){box.append(card('الشهادة',set.error.message));return;}
+if(isAdmin){adminCert(box,set.data||{},uid,run);return;}
+const passed=await db.rpc('passed_final');if(run!==certRun||!passed.data)return;
+const c=el('div','',{className:'card'});c.append(el('h2','الشهادة'));box.append(c);
+const q=await db.from('certificate_requests').select('id,status').eq('user_id',uid).order('created_at',{ascending:false}).limit(1).maybeSingle();
+if(q.error){c.append(el('p',q.error.message));return;}
+const req=q.data;let pay=null;
+if(req){const k=await db.from('certificates').select('serial,student_name,course_name,issued_at,revoked_at').eq('request_id',req.id).limit(1).maybeSingle();
+if(k.data){if(k.data.revoked_at)c.append(el('p','هذه الشهادة ملغاة. تواصل مع الإدارة.'));
+else c.append(el('p','مبروك! رقم شهادتك: '+k.data.serial),smallButton('تنزيل الشهادة PDF',()=>downloadCert(k.data)));return;}
+const pr=await db.from('payments').select('status').eq('request_id',req.id).maybeSingle();if(pr.error){c.append(el('p',pr.error.message));return;}pay=pr.data;}
+if(req&&req.status!=='rejected'&&pay){c.append(el('p','وصل إيصالك، وطلبك قيد المراجعة.'));return;}
+if(req&&req.status==='rejected')c.append(el('p','رُفض طلبك السابق. تأكد من الإيصال وأعد الإرسال.'));
+const s=set.data||{},file=el('input','',{type:'file',accept:'image/jpeg,image/png,application/pdf',required:true}),f=el('form'),send=el('button','إرسال الإيصال وطلب الشهادة');
+f.append(el('p','رسوم الشهادة: '+s.certificate_fee+' '+s.currency),el('p',s.payment_instructions||'تواصل مع الإدارة لمعرفة طريقة الدفع.',{className:'pre'}),el('p',s.contact?'للتواصل: '+s.contact:''),field('صورة الإيصال',file),send);c.append(f);
+f.onsubmit=async e=>{e.preventDefault();send.disabled=true;
+try{const out=await shrink(file.files[0]);if(out.blob.size>2097152)throw new Error('الإيصال أكبر من 2 ميجابايت.');
+let id=req&&req.status==='pending'?req.id:null;
+if(!id){const n=await db.from('certificate_requests').insert({user_id:uid}).select('id').single();if(n.error)throw n.error;id=n.data.id;}
+const path=uid+'/'+Date.now()+'.'+out.ext;
+const u=await db.storage.from('receipts').upload(path,out.blob,{contentType:out.type});if(u.error)throw u.error;
+const x=await db.from('payments').insert({request_id:id,receipt_path:path});if(x.error)throw x.error;
+alert('تم إرسال طلبك');loadCert(uid);}catch(err){send.disabled=false;alert('لم يتم الإرسال: '+err.message);}};}
+async function adminCert(box,s,uid,run){const c=el('div','',{className:'card'}),fee=el('input','',{type:'number',min:0,step:'any',value:s.certificate_fee}),cur=el('input','',{value:s.currency||''}),con=el('input','',{value:s.contact||''}),how=el('textarea','',{value:s.payment_instructions||''});
+c.append(el('h2','إعدادات الشهادة'),field('الرسوم',fee),field('العملة',cur),field('رقم التواصل',con),field('طريقة الدفع',how),
+smallButton('حفظ إعدادات الشهادة',async()=>{if(await changed(db.from('platform_settings').update({certificate_fee:Number(fee.value)||0,currency:cur.value.trim(),contact:con.value.trim()||null,payment_instructions:how.value.trim()||null}).eq('id',1).select('id')))alert('تم الحفظ');}));
+const list=el('div','',{className:'card'});list.append(el('h2','طلبات الشهادة'));box.append(c,list);
+const q=await db.from('certificate_requests').select('id,user_id,status,created_at').order('created_at',{ascending:false});
+if(run!==certRun)return;if(q.error){list.append(el('p',q.error.message));return;}
+if(!q.data.length){list.append(el('p','لا توجد طلبات بعد.'));return;}
+for(const req of q.data){const d=el('div');list.append(d);
+const [pr,py,kr]=await Promise.all([db.from('profiles').select('full_name,phone').eq('id',req.user_id).maybeSingle(),db.from('payments').select('id,receipt_path,amount,currency,status').eq('request_id',req.id).maybeSingle(),db.from('certificates').select('id,serial,student_name,course_name,issued_at,revoked_at').eq('request_id',req.id).limit(1).maybeSingle()]);
+if(run!==certRun)return;const who=pr.data,pay=py.data,k=kr.data,again=()=>loadCert(uid);
+d.append(el('h2',who?who.full_name+' — '+who.phone:'تعذر قراءة اسم الطالب'),el('p','الحالة: '+STATUS[req.status]+(pay?' — المبلغ المطلوب '+pay.amount+' '+pay.currency:' — لم يرفع إيصالاً')));
+if(pay)d.append(smallButton('عرض الإيصال',async()=>{const u=await db.storage.from('receipts').createSignedUrl(pay.receipt_path,60,{download:true});if(u.error){alert(u.error.message);return;}location.href=u.data.signedUrl;}));
+if(k){d.append(el('p',k.serial+(k.revoked_at?' (ملغاة)':'')),smallButton('تنزيل الشهادة',()=>downloadCert(k)),smallButton(k.revoked_at?'إعادة تفعيل الشهادة':'إلغاء الشهادة',async()=>{if(confirm('تأكيد؟')&&await changed(db.from('certificates').update({revoked_at:k.revoked_at?null:new Date().toISOString()}).eq('id',k.id).select('id')))again();}));continue;}
+if(!pay||!who||req.status==='rejected')continue;
+const decide=async status=>await changed(db.from('payments').update({status,reviewed_at:new Date().toISOString()}).eq('id',pay.id).select('id'))&&await changed(db.from('certificate_requests').update({status}).eq('id',req.id).select('id'));
+d.append(smallButton('قبول الدفع وإصدار الشهادة',async()=>{if(!confirm('هل تأكدت من وصول المبلغ؟'))return;
+if(await decide('approved'))await changed(db.from('certificates').insert({request_id:req.id,student_name:who.full_name,course_name:COURSE}).select('id'));again();}),
+smallButton('رفض',async()=>{if(confirm('رفض الطلب؟')){await decide('rejected');again();}}));}}
 $('back').onclick=()=>show();
 $('texts').onsubmit=async e=>{e.preventDefault();$('save').disabled=true;
 const v={summary:$('esummary').value.trim(),notes:$('enotes').value.trim()};
