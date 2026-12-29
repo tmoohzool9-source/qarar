@@ -32,6 +32,9 @@ textarea{width:100%;min-height:120px;border:1px solid #9FBDB3;border-radius:14px
 <div class="card"><h2>المصطلحات</h2><div id="terms"></div></div>
 <div class="card"><h2>الملاحظات</h2><p id="vnotes" class="pre"></p></div>
 <div id="editor" hidden>
+<form id="fileForm" class="card"><h2>ملفات المحاضرة</h2><div id="files"></div>
+<label for="file">ملف PDF أو Word أو TXT (حتى 10 ميجابايت)</label><input id="file" type="file" accept=".pdf,.doc,.docx,.txt" required>
+<button id="upload">رفع الملف</button></form>
 <form id="texts" class="card"><h2>تعديل الملخص والملاحظات</h2>
 <label for="esummary">الملخص</label><textarea id="esummary"></textarea>
 <label for="enotes">الملاحظات</label><textarea id="enotes"></textarea>
@@ -94,7 +97,7 @@ return d;}
 let current=null;
 function openLesson(l){current=l;$('home').hidden=true;$('lesson').hidden=false;$('editor').hidden=!isAdmin;$('termForm').reset();
 $('vtitle').textContent='المحاضرة '+l.number+': '+l.title;
-loadTexts();loadTerms();scrollTo(0,0);}
+$('fileForm').reset();if(isAdmin)loadFiles();loadTexts();loadTerms();scrollTo(0,0);}
 async function loadTexts(){const id=current.id;$('save').disabled=true;$('vsummary').textContent=$('vnotes').textContent='جارٍ التحميل...';$('esummary').value=$('enotes').value='';
 const r=await db.rpc('lesson_content',{p_id:id});
 if(current.id!==id)return;
@@ -112,6 +115,35 @@ if(isAdmin){const b=document.createElement('button');b.type='button';b.className
 b.onclick=async()=>{if(!confirm('حذف هذا المصطلح؟'))return;const x=await db.from('medical_terms').delete().eq('id',t.id).select('id');
 if(x.error||!x.data.length){alert('لم يتم الحذف: '+(x.error?x.error.message:'لا توجد صلاحية'));return;}loadTerms();};d.append(b);}
 return d;}));}
+const TYPES={pdf:'application/pdf',doc:'application/msword',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',txt:'text/plain'};
+const bucket=()=>db.storage.from('lesson-files');
+function smallButton(text,fn){const b=document.createElement('button');b.type='button';b.className='alt';b.textContent=text;b.onclick=fn;return b;}
+async function loadFiles(){const id=current.id;$('files').textContent='جارٍ التحميل...';
+const r=await db.from('lesson_files').select('id,path,file_name').eq('lesson_id',id).order('created_at');
+if(current.id!==id)return;
+if(r.error){$('files').textContent='تعذر تحميل الملفات: '+r.error.message;return;}
+if(!r.data.length){$('files').textContent='لا توجد ملفات بعد.';return;}
+$('files').replaceChildren(...r.data.map(f=>{const d=document.createElement('div'),n=document.createElement('p');n.textContent=f.file_name;
+d.append(n,smallButton('تنزيل',async()=>{const u=await bucket().createSignedUrl(f.path,60,{download:f.file_name});
+if(u.error){alert('تعذر التنزيل: '+u.error.message);return;}location.href=u.data.signedUrl;}),
+smallButton('حذف الملف',async()=>{if(!confirm('حذف هذا الملف؟'))return;const a=await bucket().remove([f.path]);
+if(a.error){alert('لم يتم الحذف: '+a.error.message);return;}
+const x=await db.from('lesson_files').delete().eq('id',f.id).select('id');
+if(x.error||!x.data.length){alert('لم يتم الحذف: '+(x.error?x.error.message:'لا توجد صلاحية'));return;}loadFiles();}));return d;}));}
+$('fileForm').onsubmit=async e=>{e.preventDefault();const f=$('file').files[0],id=current.id;if(!f)return;
+const ext=f.name.split('.').pop().toLowerCase(),type=TYPES[ext];
+if(!type){alert('المسموح: PDF أو DOC أو DOCX أو TXT فقط.');return;}
+if(f.size>10485760){alert('الملف أكبر من 10 ميجابايت.');return;}
+$('upload').disabled=true;$('upload').textContent='جارٍ الرفع...';
+try{const buf=await f.arrayBuffer();
+const sha=[...new Uint8Array(await crypto.subtle.digest('SHA-256',buf))].map(b=>b.toString(16).padStart(2,'0')).join('');
+const path=id+'/'+Date.now()+'.'+ext;
+const u=await bucket().upload(path,new Blob([buf],{type}),{contentType:type});if(u.error)throw u.error;
+const x=await db.from('lesson_files').insert({lesson_id:id,path,file_name:f.name,sha256:sha,extracted_text:ext==='txt'?new TextDecoder().decode(buf):null});
+if(x.error){await bucket().remove([path]);throw x.error;}
+$('fileForm').reset();alert('تم رفع الملف');if(current.id===id)loadFiles();
+}catch(err){alert('لم يتم الرفع: '+err.message);}
+$('upload').disabled=false;$('upload').textContent='رفع الملف';};
 $('back').onclick=()=>show();
 $('texts').onsubmit=async e=>{e.preventDefault();$('save').disabled=true;
 const v={summary:$('esummary').value.trim(),notes:$('enotes').value.trim()};
