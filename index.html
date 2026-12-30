@@ -14,6 +14,9 @@ input{border:1px solid #9FBDB3;background:#fff}
 button{border:0;background:var(--g);color:#fff;font-weight:600;margin-top:14px}
 button.alt{background:var(--mint);color:var(--g)}button:disabled{opacity:.55}
 :focus-visible{outline:3px solid #C9A45C}#msg{color:#9B1C1C;font-weight:600}[hidden]{display:none}
+.card p{white-space:pre-line;unicode-bidi:plaintext;text-align:right}.rich h3{font-family:Alexandria,sans-serif;color:#197465;border-bottom:2px solid #C9A45C;margin:18px 0 8px}
+.flow,.map{display:grid;gap:8px;margin:12px 0;text-align:center;font-weight:600}.box{background:#D5EAE3;border-radius:14px;padding:10px}.flow .box+.box::before{content:'⬇';display:block;color:#197465;margin:-4px 0 4px}
+.map{grid-template-columns:1fr 1fr}.map .box:first-child{grid-column:1/-1;background:#0C4034;color:#fff}.map .box:last-child:nth-child(even){grid-column:1/-1}
 select{width:100%;min-height:48px;border:1px solid #9FBDB3;border-radius:14px;font:inherit;padding:0 14px;background:#fff}
 input[type=radio],input[type=checkbox]{width:auto;min-height:0;margin-inline-end:8px}.timer{position:sticky;top:0;background:#C9A45C;color:#10231E;text-align:center;border-radius:14px;font-weight:600}
 textarea{width:100%;min-height:120px;border:1px solid #9FBDB3;border-radius:14px;font:inherit;padding:10px 14px}.pre{white-space:pre-wrap}
@@ -30,17 +33,17 @@ textarea{width:100%;min-height:120px;border:1px solid #9FBDB3;border-radius:14px
 </form>
 <section id="lesson" hidden><button type="button" id="back" class="alt">رجوع للمحاضرات</button>
 <h1 id="vtitle"></h1>
-<div class="card"><h2>الملخص</h2><p id="vsummary" class="pre"></p></div>
+<div class="card"><h2>شرح المحاضرة</h2><div id="vsummary" class="rich"></div></div>
+<div class="card"><h2>الملخص والملاحظات</h2><div id="vnotes" class="rich"></div></div>
 <div class="card"><h2>المصطلحات</h2><div id="terms"></div></div>
-<div class="card"><h2>الملاحظات</h2><p id="vnotes" class="pre"></p></div>
 <div id="quizBox"></div>
 <div id="editor" hidden>
 <form id="fileForm" class="card"><h2>ملفات المحاضرة</h2><div id="files"></div>
 <label for="file">ملف PDF أو Word أو TXT (حتى 10 ميجابايت)</label><input id="file" type="file" accept=".pdf,.doc,.docx,.txt" required>
 <button id="upload">رفع الملف</button></form>
-<form id="texts" class="card"><h2>تعديل الملخص والملاحظات</h2>
-<label for="esummary">الملخص</label><textarea id="esummary"></textarea>
-<label for="enotes">الملاحظات</label><textarea id="enotes"></textarea>
+<form id="texts" class="card"><h2>تعديل الشرح والملاحظات</h2>
+<label for="esummary">الشرح</label><textarea id="esummary"></textarea>
+<label for="enotes">الملخص والملاحظات</label><textarea id="enotes"></textarea>
 <button id="save">حفظ</button></form>
 <form id="termForm" class="card"><h2>إضافة مصطلح</h2>
 <label for="ten">المصطلح بالإنجليزية</label><input id="ten" dir="ltr" required>
@@ -54,7 +57,7 @@ textarea{width:100%;min-height:120px;border:1px solid #9FBDB3;border-radius:14px
 <label for="num">رقم المحاضرة</label><input id="num" type="number" min="1" required>
 <label for="ltitle">العنوان</label><input id="ltitle" required>
 <label for="ldesc">وصف قصير (اختياري)</label><input id="ldesc">
-<button id="add">إضافة المحاضرة</button></form><div id="finalBox"></div><div id="certBox"></div><h2>المحاضرات</h2><div id="list"></div><button id="out" class="alt">تسجيل الخروج</button></section>
+<button id="add">إضافة المحاضرة</button></form><div id="finalBox"></div><div id="certBox"></div><div id="importBox" class="card" hidden><h2>استيراد محاضرة</h2><label for="imp">ملف المحاضرة (json)</label><input id="imp" type="file"><button type="button" id="impGo">استيراد</button></div><h2>المحاضرات</h2><div id="list"></div><button id="out" class="alt">تسجيل الخروج</button></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
@@ -80,14 +83,14 @@ let isAdmin=false,tick;
 async function show(){
 const serial=new URLSearchParams(location.search).get('verify');if(serial){verifyPage(serial);return;}
 const {data:{session}}=await db.auth.getSession();
-$('auth').hidden=!!session;$('home').hidden=!session;isAdmin=false;$('admin').hidden=true;$('lesson').hidden=true;$('quiz').hidden=true;clearInterval(tick);if(!session)return;
+$('auth').hidden=!!session;$('home').hidden=!session;isAdmin=false;$('admin').hidden=$('importBox').hidden=true;$('lesson').hidden=true;$('quiz').hidden=true;clearInterval(tick);if(!session)return;
 $('msg').textContent='';
 const me=await db.from('profiles').select('full_name,is_active').eq('id',session.user.id).single();
 if(me.error){$('msg').textContent='تعذر تحميل حسابك: '+me.error.message;return;}
 $('hello').textContent='أهلاً، '+me.data.full_name;
 if(!me.data.is_active){$('list').replaceChildren(card('الحساب معطل','تواصل مع الإدارة.'));return;}
 const a=await db.from('admin_roles').select('user_id').eq('user_id',session.user.id).maybeSingle();
-isAdmin=!!a.data;$('admin').hidden=!isAdmin;
+isAdmin=!!a.data;$('admin').hidden=$('importBox').hidden=!isAdmin;
 const r=await db.from('lessons').select('id,number,title,description,is_open,is_approved').order('number');
 if(r.error){$('msg').textContent='تعذر تحميل المحاضرات: '+r.error.message;return;}
 loadQuizBox($('finalBox'),null);loadCert(session.user.id);
@@ -99,7 +102,8 @@ b.onclick=async()=>{b.disabled=true;const u=await db.from('lessons').update({is_
 if(u.error||!u.data.length){b.disabled=false;alert('لم يتم التعديل: '+(u.error?u.error.message:'لا توجد صلاحية'));return;}show();};d.append(b);
 const ok=document.createElement('button');ok.type='button';ok.className='alt';ok.textContent=l.is_approved?'إلغاء الاعتماد':'اعتماد المحاضرة';
 ok.onclick=async()=>{ok.disabled=true;const u=await db.from('lessons').update({is_approved:!l.is_approved}).eq('id',l.id).select('id');
-if(u.error||!u.data.length){ok.disabled=false;alert('لم يتم التعديل: '+(u.error?u.error.message:'لا توجد صلاحية'));return;}show();};d.append(ok);}
+if(u.error||!u.data.length){ok.disabled=false;alert('لم يتم التعديل: '+(u.error?u.error.message:'لا توجد صلاحية'));return;}show();};d.append(ok,smallButton('حذف المحاضرة',async()=>{if(!confirm('حذف «'+l.title+'» مع مصطلحاتها وأسئلتها واختبارها؟'))return;
+if(await changed(db.from('lessons').delete().eq('id',l.id).select('id')))show();}));}
 return d;}
 let current=null;
 function openLesson(l){current=l;$('home').hidden=true;$('lesson').hidden=false;$('editor').hidden=!isAdmin;$('termForm').reset();
@@ -110,7 +114,11 @@ const r=await db.rpc('lesson_content',{p_id:id});
 if(current.id!==id)return;
 if(r.error){$('vsummary').textContent=$('vnotes').textContent='تعذر التحميل: '+r.error.message;return;}
 showTexts(r.data[0]||{});}
-function showTexts(c){$('vsummary').textContent=c.summary||'لم يُضف بعد.';$('vnotes').textContent=c.notes||'لم تُضف بعد.';
+function rich(box,text){box.replaceChildren(...text.split(/\n\s*\n/).map(part=>{const t=part.trim();
+if(t.startsWith('## '))return el('h3',t.slice(3));
+const m=t.match(/^!(flow|map) (.+)$/);if(m){const d=el('div','',{className:m[1]});d.append(...m[2].split('|').map(x=>el('div',x.trim(),{className:'box'})));return d;}
+return el('p',t);}));}
+function showTexts(c){rich($('vsummary'),c.summary||'لم يُضف بعد.');rich($('vnotes'),c.notes||'لم تُضف بعد.');
 $('esummary').value=c.summary||'';$('enotes').value=c.notes||'';$('save').disabled=false;}
 async function loadTerms(){const id=current.id;$('terms').textContent='جارٍ التحميل...';
 const r=await db.from('medical_terms').select('id,term_en,term_ar,definition,position').eq('lesson_id',id).order('position');
@@ -299,6 +307,22 @@ const decide=async status=>await changed(db.from('payments').update({status,revi
 d.append(smallButton('قبول الدفع وإصدار الشهادة',async()=>{if(!confirm('هل تأكدت من وصول المبلغ؟'))return;
 if(await decide('approved'))await changed(db.from('certificates').insert({request_id:req.id,student_name:who.full_name,course_name:COURSE}).select('id'));again();}),
 smallButton('رفض',async()=>{if(confirm('رفض الطلب؟')){await decide('rejected');again();}}));}}
+async function importLesson(data){
+const all=await db.from('lessons').select('number');if(all.error)throw all.error;
+const used=all.data.map(x=>x.number),number=used.includes(data.number)?Math.max(...used)+1:data.number;
+const l=await db.from('lessons').insert({number,title:data.title,description:data.description,summary:data.summary,notes:data.notes,is_open:false,is_approved:false}).select('id').single();
+if(l.error)throw l.error;const id=l.data.id;
+const must=r=>{if(r.error)throw r.error;return r.data;};
+try{must(await db.from('medical_terms').insert(data.terms.map((t,i)=>({...t,lesson_id:id,position:i+1}))));
+for(const q of data.questions){const row=must(await db.from('questions').insert({lesson_id:id,kind:q.kind,body:q.body,in_final:true}).select('id').single());
+must(await db.from('question_options').insert(q.options.map(o=>({question_id:row.id,body:o.body,match_text:o.match_text||null,is_correct:!!o.is_correct}))));}
+must(await db.from('quizzes').insert({lesson_id:id,is_final:false,title:'اختبار المحاضرة'}));
+}catch(e){await db.from('lessons').delete().eq('id',id);throw e;}}
+$('impGo').onclick=async()=>{const f=$('imp').files[0];if(!f){alert('اختر ملف المحاضرة أولاً.');return;}
+$('impGo').disabled=true;$('impGo').textContent='جارٍ الاستيراد...';
+try{await importLesson(JSON.parse(await f.text()));alert('تم الاستيراد. راجع المحاضرة ثم اعتمدها وافتحها.');$('imp').value='';show();}
+catch(e){alert('لم يتم الاستيراد: '+e.message);}
+$('impGo').disabled=false;$('impGo').textContent='استيراد';};
 $('back').onclick=()=>show();
 $('texts').onsubmit=async e=>{e.preventDefault();$('save').disabled=true;
 const v={summary:$('esummary').value.trim(),notes:$('enotes').value.trim()};
