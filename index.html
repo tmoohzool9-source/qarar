@@ -338,4 +338,72 @@ const x=await db.from('lessons').insert({number:Number($('num').value),title:$('
 $('add').disabled=false;if(x.error){alert('لم تتم الإضافة: '+x.error.message);return;}$('admin').reset();show();};
 $('out').onclick=async()=>{await db.auth.signOut();$('auth').reset();show();};
 show();
-</script></body></html>
+</script><style>
+:root{--bg:#F4F8F6;--ink:#172923}
+html{scroll-behavior:smooth}#lesson{line-height:1.9}#lesson h1{font-size:22px;line-height:1.5}
+.card{box-shadow:0 2px 12px rgba(12,64,52,.07)}#lesson .card{scroll-margin-top:76px}
+.lnav{position:sticky;top:0;z-index:5;background:var(--bg);margin:0 -16px 10px;padding:6px 16px 0}
+.chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}.chips button{width:auto;flex:none;min-height:40px;margin:0;background:#fff;color:var(--g);border:1px solid var(--mint)}
+.chips button[aria-current=true]{background:var(--g);color:#fff}.bar{height:4px;background:var(--mint);border-radius:4px;margin-top:6px}.bar i{display:block;height:100%;width:0;background:#C9A45C;border-radius:4px}
+.ln{unicode-bidi:plaintext;text-align:right;margin:4px 0}.ln.en{direction:ltr;text-align:left;background:#fff;border-left:4px solid #C9A45C;border-radius:8px;padding:6px 10px;margin:8px 0 2px;box-shadow:0 1px 6px rgba(12,64,52,.1)}
+.ln.lab{color:var(--m);font-weight:600;margin-top:10px}.ln bdi{color:var(--m);font-weight:600}.para{padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--mint)}
+.term{border:1px solid var(--mint);border-radius:14px;margin:10px 0;overflow:hidden}.term summary{display:flex;justify-content:space-between;gap:10px;align-items:center;min-height:56px;padding:8px 14px;cursor:pointer;list-style:none;font-weight:600}
+.term summary::-webkit-details-marker{display:none}.term summary bdi{color:var(--g);font-size:17px}.term[open] summary{background:var(--mint)}.term .body{padding:8px 14px 12px;animation:in .25s ease}
+.choice{background:#fff!important;color:var(--ink)!important;border:2px solid var(--mint)!important}.choice.ok{background:var(--mint)!important;border-color:var(--m)!important}.choice.no{border-color:#9B1C1C!important}
+button{transition:transform .12s}button:active{transform:scale(.98)}@keyframes in{from{opacity:0;transform:translateY(-4px)}}
+body.focus header,body.focus #editor,body.focus #quizBox,body.focus .nofocus{display:none}body.focus #lesson .card{box-shadow:none;font-size:18px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+<script>
+const store={get(k,d){try{return JSON.parse(localStorage.getItem('qarar:'+k))??d}catch{return d}},set(k,v){try{localStorage.setItem('qarar:'+k,JSON.stringify(v))}catch{}}};
+function lines(box,text){box.append(...text.split('\n').filter(x=>x.trim()).map(t=>{
+const en=/^\s*[A-Za-z]/.test(t),d=el('div','',{className:'ln'+(en?' en':/^مثال:?$/.test(t.trim())?' lab':''),dir:en?'ltr':'rtl'});
+if(en)d.textContent=t;else t.split(/([A-Za-z][A-Za-z0-9 \-]*[A-Za-z0-9]|[A-Za-z])/).forEach((p,i)=>d.append(i%2?el('bdi',p):p));return d;}));return box;}
+rich=function(box,text){box.replaceChildren(...text.split(/\n\s*\n/).map(part=>{const t=part.trim();
+if(t.startsWith('## ')){const [head,...rest]=t.split('\n'),f=document.createDocumentFragment();f.append(el('h3',head.slice(3)));if(rest.length)f.append(lines(el('div','',{className:'para'}),rest.join('\n')));return f;}
+const m=t.match(/^!(flow|map) (.+)$/);if(m){const d=el('div','',{className:m[1]});d.append(...m[2].split('|').map(x=>el('div',x.trim(),{className:'box'})));return d;}
+return lines(el('div','',{className:'para'}),t);}));};
+const nav=el('nav','',{className:'lnav'}),chips=el('div','',{className:'chips'}),bar=el('div','',{className:'bar'}),fill=el('i');bar.append(fill);nav.append(chips,bar);
+const recall=el('div','',{className:'card'}),termsCard=$('terms').parentElement;termsCard.after(recall);
+$('fileForm').classList.add('nofocus');
+const sections=[['الشرح',$('vsummary').parentElement],['الملخص',$('vnotes').parentElement],['المصطلحات',termsCard],['اختبر ذاكرتك',recall],['الاختبار',$('quizBox')]];
+const tabs=sections.map(([name,target])=>{const b=el('button',name,{type:'button'});b.onclick=()=>{if(target===$('quizBox'))setFocus(false);target.scrollIntoView();};chips.append(b);return b;});
+const focusBtn=el('button','',{type:'button'});chips.prepend(focusBtn);$('vtitle').after(nav);
+function setFocus(on){store.set('focus',on);document.body.classList.toggle('focus',on&&!$('lesson').hidden);focusBtn.textContent=on?'✖ إنهاء التركيز':'🎯 وضع التركيز';focusBtn.setAttribute('aria-pressed',on);tabs[4].hidden=on;}
+focusBtn.onclick=()=>setFocus(!store.get('focus',false));
+let ready={},saveT;
+function spy(){if($('lesson').hidden)return;const max=document.documentElement.scrollHeight-innerHeight;fill.style.width=(max>0?Math.min(100,scrollY/max*100):0)+'%';
+let on=0;sections.forEach(([,s],i)=>{if(s.offsetHeight&&s.getBoundingClientRect().top<innerHeight*.35)on=i;});
+tabs.forEach((b,i)=>{const was=b.getAttribute('aria-current')==='true';b.setAttribute('aria-current',i===on);if(i===on&&!was)chips.scrollTo({left:chips.scrollLeft+b.getBoundingClientRect().left-chips.getBoundingClientRect().left-90});});}
+addEventListener('scroll',()=>{spy();if($('lesson').hidden||!ready.text||!ready.terms)return;clearTimeout(saveT);const id=current.id,y=scrollY;saveT=setTimeout(()=>store.set('pos:'+id,y),300);},{passive:true});
+function arrived(what,id){if(!current||current.id!==id||$('lesson').hidden)return;ready[what]=true;if(ready.text&&ready.terms){const y=store.get('pos:'+id,0);if(y)scrollTo({top:y,behavior:'instant'});spy();}}
+const baseTexts=loadTexts;loadTexts=async function(){const id=current.id;await baseTexts();arrived('text',id);};
+loadTerms=async function(){const id=current.id;$('terms').textContent='جارٍ التحميل...';recall.replaceChildren();
+const r=await db.from('medical_terms').select('id,term_en,term_ar,definition,position').eq('lesson_id',id).order('position');
+if(current.id!==id)return;
+if(r.error){$('terms').textContent='تعذر تحميل المصطلحات: '+r.error.message;return;}
+if(!r.data.length){$('terms').textContent='لا توجد مصطلحات بعد.';recall.append(el('h2','اختبر ذاكرتك 🧠'),el('p','تظهر الأسئلة بعد إضافة المصطلحات.'));arrived('terms',id);return;}
+$('terms').replaceChildren(...r.data.map(t=>{const d=el('details','',{className:'term'}),s=el('summary'),body=el('div','',{className:'body'});
+s.append(el('bdi',t.term_en,{dir:'ltr'}),el('span',t.term_ar));lines(body,t.definition||'');
+if(isAdmin)body.append(smallButton('حذف المصطلح',async()=>{if(confirm('حذف هذا المصطلح؟')&&await changed(db.from('medical_terms').delete().eq('id',t.id).select('id')))loadTerms();}));
+d.append(s,body);return d;}));
+drill(r.data,id);arrived('terms',id);};
+function drill(terms,id){const key='recall:'+id,mix=a=>a.map(x=>[Math.random(),x]).sort((p,q)=>p[0]-q[0]).map(p=>p[1]);
+const known=()=>store.get(key,[]).filter(k=>terms.some(t=>t.id===k));
+function next(last){const have=known(),left=terms.filter(t=>!have.includes(t.id));
+recall.replaceChildren(el('h2','اختبر ذاكرتك 🧠'),el('p','حفظت '+have.length+' من '+terms.length));
+if(terms.length<2){recall.append(el('p','تحتاج مصطلحين على الأقل.'));return;}
+if(!left.length){recall.append(el('p','أحسنت! راجعت كل المصطلحات.'),smallButton('ابدأ من جديد',()=>{store.set(key,[]);next();}));return;}
+const pool=left.length>1?left.filter(t=>t.id!==last):left,t=pool[Math.floor(Math.random()*pool.length)],q=el('p','ما معنى ');q.append(el('bdi',t.term_en,{dir:'ltr'}),'؟');recall.append(q);
+const others=mix([...new Set(terms.map(x=>x.term_ar).filter(a=>a!==t.term_ar))]).slice(0,3),why=el('div');let done=false;
+const buttons=mix([t.term_ar,...others]).map(a=>{const b=el('button',a,{type:'button',className:'choice'});b.onclick=()=>{if(done)return;done=true;const right=a===t.term_ar;
+buttons.forEach(x=>{if(x.textContent===t.term_ar)x.classList.add('ok');});if(!right)b.classList.add('no');
+if(right)store.set(key,[...known(),t.id]);
+why.append(el('h2',right?'✅ إجابة صحيحة':'❌ الصحيح: '+t.term_ar));lines(why,t.definition||'');why.append(smallButton('السؤال التالي',()=>next(t.id)));};return b;});
+recall.append(...buttons,why);}
+next();}
+const baseOpen=openLesson;openLesson=function(l){ready={};clearTimeout(saveT);baseOpen(l);setFocus(store.get('focus',false));};
+const baseShow=show;show=function(){ready={};clearTimeout(saveT);document.body.classList.remove('focus');return baseShow();};
+const baseStart=startQuiz;startQuiz=function(id){ready={};clearTimeout(saveT);document.body.classList.remove('focus');return baseStart(id);};
+</script>
+</body></html>
