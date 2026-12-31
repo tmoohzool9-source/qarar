@@ -406,4 +406,40 @@ const baseOpen=openLesson;openLesson=function(l){ready={};clearTimeout(saveT);ba
 const baseShow=show;show=function(){ready={};clearTimeout(saveT);document.body.classList.remove('focus');return baseShow();};
 const baseStart=startQuiz;startQuiz=function(id){ready={};clearTimeout(saveT);document.body.classList.remove('focus');return baseStart(id);};
 </script>
+<style>
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}.tiles>*{margin:0}.stat{background:var(--mint);border-radius:14px;padding:10px;text-align:center}.stat b{display:block;font-size:22px;color:var(--g)}
+.av{width:56px;height:56px;border-radius:50%;object-fit:cover;background:var(--mint);display:grid;place-items:center;font-size:24px;flex:none}
+.rank{display:flex;gap:10px;align-items:center}.rank>div:not(.av){flex:1}.rank.top{border:2px solid #C9A45C}.rank.me{background:var(--mint)}.badge{display:inline-block;border:1px solid #C9A45C;border-radius:20px;padding:0 10px;margin:2px;font-size:13px}
+</style>
+<script>
+const hubBox=el('section','',{id:'hub',hidden:true});$('home').before(hubBox);
+const hubNav=el('div','',{className:'tiles'});hubNav.append(smallButton('👤 ملفي الشخصي',()=>openHub(profilePage)),smallButton('🏆 ترتيب الدفعة',()=>openHub(boardPage)));$('hello').after(hubNav);
+function openHub(page){$('home').hidden=true;hubBox.hidden=false;hubBox.replaceChildren(smallButton('رجوع',()=>show()));const body=el('div');hubBox.append(body);page(body);scrollTo(0,0);}
+function avatar(path,name){if(path)return el('img','',{className:'av',alt:'',src:db.storage.from('avatars').getPublicUrl(path).data.publicUrl});return el('div',(name||'?').trim().charAt(0),{className:'av'});}
+const badgeRow=list=>{const d=el('div');d.append(...(list||[]).map(b=>el('span','🏅 '+b,{className:'badge'})));return d;};
+async function squareJpeg(file){const img=await createImageBitmap(file),n=Math.min(img.width,img.height),c=el('canvas','',{width:256,height:256});
+c.getContext('2d').drawImage(img,(img.width-n)/2,(img.height-n)/2,n,n,0,0,256,256);return new Promise(r=>c.toBlob(r,'image/jpeg',.82));}
+async function profilePage(box){box.textContent='جارٍ التحميل...';const r=await db.rpc('my_hub');
+if(r.error){box.textContent=r.error.message;return;}const h=r.data,head=el('div','',{className:'card rank'}),info=el('div');
+info.append(el('h2',h.name),el('div',[h.level,h.bio].filter(Boolean).join(' — ')));head.append(avatar(h.avatar,h.name),info);
+const stats=el('div','',{className:'tiles card'});[['النقاط',h.points],['اختبارات مكتملة',h.quizzes],['متوسط الدرجات',h.average==null?'—':h.average+'%'],['ترتيبك',h.rank||'—']].forEach(([a,b])=>{const s=el('div','',{className:'stat'});s.append(el('b',String(b)),a);stats.append(s);});
+const badges=el('div','',{className:'card'});badges.append(el('h2','الأوسمة'),h.badges.length?badgeRow(h.badges):el('p','أكمل أول اختبار لتنال وسامك الأول.'));
+const f=el('form','',{className:'card'}),name=el('input','',{value:h.name,required:true,maxLength:40}),level=el('input','',{value:h.level||'',maxLength:40}),bio=el('textarea','',{value:h.bio||'',maxLength:200}),pic=el('input','',{type:'file',accept:'image/*'}),vis=el('input','',{type:'checkbox',checked:h.visible}),lab=el('label'),save=el('button','حفظ الملف');
+lab.append(vis,'أظهرني في ترتيب الدفعة');f.append(el('h2','تعديل الملف'),field('الاسم الظاهر للطلاب',name),field('المستوى الدراسي',level),field('نبذة (اختيارية)',bio),field('الصورة',pic),lab,el('p','رقم هاتفك لا يظهر لأي طالب. اسم الشهادة لا يتغير من هنا.'),save);
+f.onsubmit=async e=>{e.preventDefault();save.disabled=true;
+try{let path=h.avatar;if(pic.files[0]){const me=(await db.auth.getSession()).data.session.user.id;path=me+'/'+Date.now()+'.jpg';
+const u=await db.storage.from('avatars').upload(path,await squareJpeg(pic.files[0]),{contentType:'image/jpeg'});if(u.error)throw u.error;}
+const s=await db.rpc('save_profile',{p_name:name.value,p_bio:bio.value,p_level:level.value,p_avatar:path,p_visible:vis.checked});if(s.error)throw s.error;
+alert('تم الحفظ');profilePage(box);}catch(err){alert('لم يتم الحفظ: '+err.message);save.disabled=false;}};
+box.replaceChildren(head,stats,badges,f);}
+function boardPage(box){const tabs=el('div','',{className:'chips'}),list=el('div');box.replaceChildren(el('h1','ترتيب الدفعة'),tabs,list);let run=0;
+const buttons=[['week','الأسبوع'],['month','الشهر'],['all','العام']].map(([k,t])=>{const b=el('button',t,{type:'button',onclick:()=>load(k,b)});tabs.append(b);return b;});
+async function load(k,btn){const mine=++run;buttons.forEach(b=>b.setAttribute('aria-current',b===btn));list.textContent='جارٍ التحميل...';
+const r=await db.rpc('hub_board',{p_period:k});if(mine!==run)return;if(r.error){list.textContent=r.error.message;return;}
+if(!r.data.length){list.textContent='لا توجد نقاط في هذه الفترة بعد.';return;}
+list.replaceChildren(...r.data.map(x=>{const d=el('div','',{className:'card rank'+(x.rank<=3?' top':'')+(x.me?' me':'')}),info=el('div');
+info.append(el('h2',(['🥇','🥈','🥉'][x.rank-1]||x.rank+'.')+' '+x.name),badgeRow(x.badges));d.append(avatar(x.avatar,x.name),info,el('b',x.points+' نقطة'));return d;}));}
+load('all',buttons[2]);}
+const hubShow=show;show=function(){hubBox.hidden=true;return hubShow();};
+</script>
 </body></html>
