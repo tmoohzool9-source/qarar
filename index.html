@@ -466,5 +466,21 @@ box.append(el('h2','ترتيب هذا الأسبوع'));if(!h.board.length)box.a
 h.board.forEach(x=>{const d=el('div','',{className:'card rank'+(x.rank<=3?' top':'')+(x.me?' me':'')}),info=el('div');info.append(el('h2',(['🥇','🥈','🥉'][x.rank-1]||x.rank+'.')+' '+x.name),badgeRow(x.badges));d.append(avatar(x.avatar,x.name),info,el('b',x.score+'% · '+clock(x.seconds)));box.append(d);});
 if(h.archive.length){box.append(el('h2','أبطال الأسابيع السابقة'));h.archive.forEach(a=>box.append(card('أسبوع '+a.week,a.winners.length?a.winners.map((w,i)=>['🥇','🥈','🥉'][i]||'🏅').map((m,i)=>m+' '+a.winners[i]).join('\n'):'بلا فائزين')));}}
 </script>
+<script>
+$('admin').prepend(smallButton('👥 إدارة الحسابات',()=>openHub(usersPage)));
+async function usersPage(box){box.textContent='جارٍ التحميل...';const r=await db.rpc('admin_users');
+if(r.error){box.textContent=r.error.message;return;}
+const search=el('input','',{placeholder:'ابحث بالاسم أو الرقم'}),list=el('div');
+box.replaceChildren(el('h1','الحسابات ('+r.data.length+')'),smallButton('تحديث القائمة',()=>usersPage(box)),search,list);
+const act=async(ask,fn,args)=>{if(!confirm(ask))return;const x=await db.rpc(fn,args);if(x.error){alert('لم ينجح: '+x.error.message);return;}usersPage(box);};
+const draw=()=>{const q=search.value.trim().toLowerCase();list.replaceChildren();
+r.data.filter(u=>!q||(u.name+' '+u.phone).toLowerCase().indexOf(q)>=0).forEach(u=>{const d=card(u.name||'بلا اسم',(u.phone||'')+'\nسُجّل: '+day(u.created)+'\n'+(u.admin?'مدير':'طالب')+(u.active?'':' — موقوف'));
+if(u.me)d.append(el('p','هذا حسابك.'));else{
+d.append(smallButton(u.admin?'إلغاء صلاحية المدير':'ترقية إلى مدير',()=>act(u.admin?'إلغاء صلاحية المدير عن «'+u.name+'»؟':'ترقية «'+u.name+'» إلى مدير؟ سيملك كل الصلاحيات، ومنها حذف المحاضرات والحسابات.','admin_set_role',{p_id:u.id,p_admin:!u.admin})));
+if(!u.admin)d.append(smallButton(u.active?'إيقاف الحساب':'تفعيل الحساب',()=>act((u.active?'إيقاف':'تفعيل')+' حساب «'+u.name+'»؟','set_student_active',{p_id:u.id,p_active:!u.active})),
+smallButton('حذف الحساب',()=>act('حذف «'+u.name+'» نهائياً مع درجاته؟ لا يمكن التراجع.','admin_delete_user',{p_id:u.id})));}
+list.append(d);});};
+search.oninput=draw;draw();}
+</script>
 <script>qReady()</script>
 </body></html>
